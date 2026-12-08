@@ -194,6 +194,25 @@ private fun OrthoStudioScreen() {
                     onClick = {
                         val source = mesh
                         if (source != null) {
+                            val (welded, mergedCount) = weldDuplicateVertices(source)
+                            val cleaned = removeDegenerateTriangles(welded)
+                            if (mergedCount > 0 || cleaned.size < welded.size) {
+                                rememberChange()
+                                mesh = cleaned
+                                glView?.setMesh(cleaned)
+                                error = "یکپارچه‌سازی انجام شد؛ رأس‌های ادغام‌شده: $mergedCount · مثلث‌های حذف‌شده پس از ادغام: ${(welded.size - cleaned.size) / 9}"
+                            } else {
+                                error = "رأس تکراری در تلورانس فعلی پیدا نشد."
+                            }
+                        }
+                    },
+                    enabled = mesh != null,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("یکپارچه‌سازی رأس‌های تکراری") }
+                OutlinedButton(
+                    onClick = {
+                        val source = mesh
+                        if (source != null) {
                             val repaired = removeDegenerateTriangles(source)
                             if (repaired.size in 9 until source.size) {
                                 rememberChange()
@@ -251,6 +270,35 @@ private fun OrthoStudioScreen() {
 }
 
 private data class MeshHealth(val triangles: Int, val invalidTriangles: Int, val boundaryEdges: Int, val nonManifoldEdges: Int)
+
+private fun weldDuplicateVertices(vertices: FloatArray, tolerance: Float = 0.00001f): Pair<FloatArray, Int> {
+    val canonical = HashMap<String, FloatArray>()
+    val output = vertices.copyOf()
+    var merged = 0
+    var i = 0
+    while (i + 2 < vertices.size) {
+        val x = vertices[i]
+        val y = vertices[i + 1]
+        val z = vertices[i + 2]
+        if (x.isFinite() && y.isFinite() && z.isFinite()) {
+            val qx = kotlin.math.round(x / tolerance).toLong()
+            val qy = kotlin.math.round(y / tolerance).toLong()
+            val qz = kotlin.math.round(z / tolerance).toLong()
+            val key = "$qx,$qy,$qz"
+            val point = canonical[key]
+            if (point == null) {
+                canonical[key] = floatArrayOf(x, y, z)
+            } else {
+                if (x != point[0] || y != point[1] || z != point[2]) merged++
+                output[i] = point[0]
+                output[i + 1] = point[1]
+                output[i + 2] = point[2]
+            }
+        }
+        i += 3
+    }
+    return Pair(output, merged)
+}
 
 private fun removeDegenerateTriangles(vertices: FloatArray): FloatArray {
     val cleaned = FloatArray(vertices.size)
