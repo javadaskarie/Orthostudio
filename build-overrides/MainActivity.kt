@@ -45,6 +45,11 @@ private fun OrthoStudioScreen() {
     var error by remember { mutableStateOf<String?>(null) }
     var glView by remember { mutableStateOf<FourViewGLSurface?>(null) }
     var knownLengthMm by remember { mutableStateOf("100") }
+    var moveX by remember { mutableStateOf("0") }
+    var moveY by remember { mutableStateOf("0") }
+    var moveZ by remember { mutableStateOf("0") }
+    var rotateZ by remember { mutableStateOf("0") }
+    var scaleFactor by remember { mutableStateOf("1.0") }
     data class Snapshot(val vertices: FloatArray?, val name: String, val scaleMm: String)
     var undoStack by remember { mutableStateOf(listOf<Snapshot>()) }
     var redoStack by remember { mutableStateOf(listOf<Snapshot>()) }
@@ -158,6 +163,27 @@ private fun OrthoStudioScreen() {
                     Text("X: %.1f mm   Y: %.1f mm   Z: %.1f mm".format(extents[0]/largest*calibrated, extents[1]/largest*calibrated, extents[2]/largest*calibrated), color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
                 }
 
+                Spacer(Modifier.height(10.dp))
+                Text("تبدیل هندسی مدل", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                Text("جابجایی در فضای نرمال‌شده", color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedTextField(value = moveX, onValueChange = { moveX = it.take(8) }, label = { Text("X") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = moveY, onValueChange = { moveY = it.take(8) }, label = { Text("Y") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = moveZ, onValueChange = { moveZ = it.take(8) }, label = { Text("Z") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                OutlinedTextField(value = rotateZ, onValueChange = { rotateZ = it.take(8) }, label = { Text("چرخش حول Z (درجه)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = scaleFactor, onValueChange = { scaleFactor = it.take(8) }, label = { Text("ضریب اندازه (مثلاً 1.1)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(onClick = {
+                    val current = mesh
+                    val x = moveX.toFloatOrNull(); val y = moveY.toFloatOrNull(); val z = moveZ.toFloatOrNull()
+                    val angle = rotateZ.toFloatOrNull(); val factor = scaleFactor.toFloatOrNull()
+                    if (current != null && x != null && y != null && z != null && angle != null && factor != null && factor in 0.01f..100f) {
+                        rememberChange()
+                        val changed = transformMesh(current, x, y, z, angle, factor)
+                        mesh = changed; glView?.setMesh(changed); error = "تبدیل هندسی روی مدل اعمال شد."
+                    } else error = "مقادیر تبدیل معتبر نیستند؛ ضریب اندازه باید بین 0.01 تا 100 باشد."
+                }, enabled = mesh != null, modifier = Modifier.fillMaxWidth()) { Text("اعمال تبدیل به مدل") }
+                OutlinedButton(onClick = { moveX = "0"; moveY = "0"; moveZ = "0"; rotateZ = "0"; scaleFactor = "1.0" }, modifier = Modifier.fillMaxWidth()) { Text("پاک‌کردن مقادیر تبدیل") }
                 error?.let { Text(it, color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall) }
                 Spacer(Modifier.height(10.dp))
                 Text("کنترل دوربین", color = Color.White, style = MaterialTheme.typography.labelMedium)
@@ -177,6 +203,21 @@ private fun OrthoStudioScreen() {
             }
         }
     }
+}
+
+private fun transformMesh(input: FloatArray, tx: Float, ty: Float, tz: Float, degrees: Float, scale: Float): FloatArray {
+    val out = input.copyOf()
+    val radians = Math.toRadians(degrees.toDouble())
+    val c = cos(radians).toFloat()
+    val s = sin(radians).toFloat()
+    for (i in out.indices step 3) {
+        val x = input[i] * scale
+        val y = input[i + 1] * scale
+        out[i] = x * c - y * s + tx
+        out[i + 1] = x * s + y * c + ty
+        out[i + 2] = input[i + 2] * scale + tz
+    }
+    return out
 }
 
 private fun makeBinaryStl(vertices: FloatArray, scale: Float, name: String): ByteArray {
