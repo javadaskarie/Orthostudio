@@ -182,12 +182,13 @@ private fun OrthoStudioScreen() {
                     val currentMesh = mesh
                     health = if (currentMesh == null) null else withContext(Dispatchers.Default) { inspectMesh(currentMesh) }
                 }
-                if (health != null) {
+                val currentHealth = health
+                if (currentHealth != null) {
                     Spacer(Modifier.height(8.dp))
                     Text("سلامت مش", color = Color.White, style = MaterialTheme.typography.labelMedium)
-                    Text("مثلث‌ها: ${health.triangles} · لبه‌های مرزی: ${health.boundaryEdges}", color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
-                    Text("مثلث‌های خراب/صفرمساحت: ${health.invalidTriangles} · لبه‌های غیرچندمنیفولد: ${health.nonManifoldEdges}", color = if (health.invalidTriangles > 0 || health.nonManifoldEdges > 0) Color(0xFFFFC078) else Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
-                    Text(if (health.invalidTriangles == 0 && health.nonManifoldEdges == 0 && health.boundaryEdges == 0) "مش از نظر بررسی پایه بسته و بدون مثلث خراب است." else "این بررسی پایه است؛ برای اصلاح خودکار توپولوژی کافی نیست.", color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
+                    Text("مثلث‌ها: ${currentHealth.triangles} · لبه‌های مرزی: ${currentHealth.boundaryEdges}", color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
+                    Text("مثلث‌های خراب/صفرمساحت: ${currentHealth.invalidTriangles} · لبه‌های غیرچندمنیفولد: ${currentHealth.nonManifoldEdges}", color = if (currentHealth.invalidTriangles > 0 || currentHealth.nonManifoldEdges > 0) Color(0xFFFFC078) else Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
+                    Text(if (currentHealth.invalidTriangles == 0 && currentHealth.nonManifoldEdges == 0 && currentHealth.boundaryEdges == 0) "مش از نظر بررسی پایه بسته و بدون مثلث خراب است." else "این بررسی پایه است؛ برای اصلاح خودکار توپولوژی کافی نیست.", color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.height(10.dp))
                 Text("تبدیل هندسی مدل", color = Color.White, style = MaterialTheme.typography.labelMedium)
