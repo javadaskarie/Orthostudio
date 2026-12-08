@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -174,6 +175,14 @@ private fun OrthoStudioScreen() {
                     Text("حجم فقط برای مش بسته و جهت‌دار معتبر است.", color = Color(0xFFFFC078), style = MaterialTheme.typography.bodySmall)
                 }
 
+                val health = remember(mesh) { mesh?.let { inspectMesh(it) } }
+                if (health != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("سلامت مش", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    Text("مثلث‌ها: ${health.triangles} · لبه‌های مرزی: ${health.boundaryEdges}", color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
+                    Text("مثلث‌های خراب/صفرمساحت: ${health.invalidTriangles} · لبه‌های غیرچندمنیفولد: ${health.nonManifoldEdges}", color = if (health.invalidTriangles > 0 || health.nonManifoldEdges > 0) Color(0xFFFFC078) else Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
+                    Text(if (health.invalidTriangles == 0 && health.nonManifoldEdges == 0 && health.boundaryEdges == 0) "مش از نظر بررسی پایه بسته و بدون مثلث خراب است." else "این بررسی پایه است؛ برای اصلاح خودکار توپولوژی کافی نیست.", color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
+                }
                 Spacer(Modifier.height(10.dp))
                 Text("تبدیل هندسی مدل", color = Color.White, style = MaterialTheme.typography.labelMedium)
                 Text("جابجایی در فضای نرمال‌شده", color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
@@ -214,6 +223,40 @@ private fun OrthoStudioScreen() {
             }
         }
     }
+}
+
+private data class MeshHealth(val triangles: Int, val invalidTriangles: Int, val boundaryEdges: Int, val nonManifoldEdges: Int)
+
+private fun inspectMesh(v: FloatArray): MeshHealth {
+    val edgeUse = HashMap<String, Int>()
+    fun vertexKey(i: Int): String {
+        val x = kotlin.math.round(v[i] * 100000f).toInt()
+        val y = kotlin.math.round(v[i + 1] * 100000f).toInt()
+        val z = kotlin.math.round(v[i + 2] * 100000f).toInt()
+        return "$x,$y,$z"
+    }
+    fun addEdge(a: String, b: String) {
+        val key = if (a <= b) "$a|$b" else "$b|$a"
+        edgeUse[key] = (edgeUse[key] ?: 0) + 1
+    }
+    var invalid = 0
+    val triangles = v.size / 9
+    for (t in 0 until triangles) {
+        val i = t * 9
+        var finite = true
+        for (j in 0..8) if (!v[i + j].isFinite()) finite = false
+        if (!finite) { invalid++; continue }
+        val ax = v[i].toDouble(); val ay = v[i + 1].toDouble(); val az = v[i + 2].toDouble()
+        val bx = v[i + 3].toDouble(); val by = v[i + 4].toDouble(); val bz = v[i + 5].toDouble()
+        val cx = v[i + 6].toDouble(); val cy = v[i + 7].toDouble(); val cz = v[i + 8].toDouble()
+        val ux = bx - ax; val uy = by - ay; val uz = bz - az
+        val wx = cx - ax; val wy = cy - ay; val wz = cz - az
+        val nx = uy * wz - uz * wy; val ny = uz * wx - ux * wz; val nz = ux * wy - uy * wx
+        if (nx * nx + ny * ny + nz * nz < 1e-16) invalid++
+        val a = vertexKey(i); val b = vertexKey(i + 3); val c = vertexKey(i + 6)
+        addEdge(a, b); addEdge(b, c); addEdge(c, a)
+    }
+    return MeshHealth(triangles, invalid, edgeUse.values.count { it == 1 }, edgeUse.values.count { it > 2 })
 }
 
 private fun meshMetrics(vertices: FloatArray, scale: Float): Pair<Double, Double> {
