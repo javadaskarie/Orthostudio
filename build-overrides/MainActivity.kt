@@ -31,6 +31,8 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import android.opengl.Matrix
 import kotlin.math.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -175,7 +177,11 @@ private fun OrthoStudioScreen() {
                     Text("حجم فقط برای مش بسته و جهت‌دار معتبر است.", color = Color(0xFFFFC078), style = MaterialTheme.typography.bodySmall)
                 }
 
-                val health = remember(mesh) { mesh?.let { inspectMesh(it) } }
+                var health by remember { mutableStateOf<MeshHealth?>(null) }
+                LaunchedEffect(mesh) {
+                    val currentMesh = mesh
+                    health = if (currentMesh == null) null else withContext(Dispatchers.Default) { inspectMesh(currentMesh) }
+                }
                 if (health != null) {
                     Spacer(Modifier.height(8.dp))
                     Text("سلامت مش", color = Color.White, style = MaterialTheme.typography.labelMedium)
