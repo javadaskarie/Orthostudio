@@ -136,6 +136,8 @@ private class FourViewRenderer : GLSurfaceView.Renderer {
     private var position = 0
     private var mvp = 0
     private var buffer: FloatBuffer? = null
+    private var surfaceWidth = 1
+    private var surfaceHeight = 1
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
     private val vp = FloatArray(16)
@@ -172,7 +174,7 @@ private class FourViewRenderer : GLSurfaceView.Renderer {
     private fun shader(type:Int,src:String):Int {
         val s=GLES20.glCreateShader(type); GLES20.glShaderSource(s,src); GLES20.glCompileShader(s); return s
     }
-    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) { GLES20.glViewport(0,0,width,height) }
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) { surfaceWidth=width.coerceAtLeast(1); surfaceHeight=height.coerceAtLeast(1); GLES20.glViewport(0,0,width,height) }
     override fun onDrawFrame(gl: GL10?) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         val b=buffer ?: return
@@ -181,7 +183,7 @@ private class FourViewRenderer : GLSurfaceView.Renderer {
         GLES20.glUseProgram(program)
         GLES20.glEnableVertexAttribArray(position)
         GLES20.glVertexAttribPointer(position,3,GLES20.GL_FLOAT,false,12,b)
-        val w=width.coerceAtLeast(1); val h=height.coerceAtLeast(1)
+        val w=surfaceWidth; val h=surfaceHeight
         val halfW=w/2; val halfH=h/2
         drawView(0,halfH,halfW,h-halfH,count,0)
         drawView(halfW,halfH,w-halfW,h-halfH,count,1)
