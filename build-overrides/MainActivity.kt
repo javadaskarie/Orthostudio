@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -125,7 +126,7 @@ private fun OrthoStudioScreen() {
         primary = Color(0xFF56B6C2), onSurface = Color(0xFFE7EAF0)
     )) {
         Row(Modifier.fillMaxSize().background(Color(0xFF171A20)).padding(10.dp)) {
-            Column(Modifier.width(180.dp).fillMaxHeight().background(Color(0xFF222731), RoundedCornerShape(12.dp)).padding(12.dp)) {
+            Column(Modifier.width(180.dp).fillMaxHeight().background(Color(0xFF222731), RoundedCornerShape(12.dp)).padding(12.dp).verticalScroll(rememberScrollState())) {
                 Text("OrthoStudio", style = MaterialTheme.typography.titleLarge, color = Color.White)
                 Spacer(Modifier.height(18.dp))
                 Button(onClick = { picker.launch(arrayOf("model/stl", "application/sla", "application/octet-stream", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("افزودن اسکن STL") }
@@ -161,6 +162,16 @@ private fun OrthoStudioScreen() {
                     val largest = max(extents[0], max(extents[1], extents[2])).coerceAtLeast(0.00001f)
                     Text("ابعاد تقریبی پس از کالیبراسیون", color = Color.White, style = MaterialTheme.typography.labelMedium)
                     Text("X: %.1f mm   Y: %.1f mm   Z: %.1f mm".format(extents[0]/largest*calibrated, extents[1]/largest*calibrated, extents[2]/largest*calibrated), color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
+                }
+                val metrics = remember(mesh, calibrated) {
+                    if (mesh != null && calibrated != null) meshMetrics(mesh!!, calibrated / 2f) else null
+                }
+                if (metrics != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("اندازه‌گیری مش", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    Text("مساحت سطح: %.1f mm²".format(metrics.first), color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
+                    Text("حجم تقریبی: %.1f mm³".format(metrics.second), color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
+                    Text("حجم فقط برای مش بسته و جهت‌دار معتبر است.", color = Color(0xFFFFC078), style = MaterialTheme.typography.bodySmall)
                 }
 
                 Spacer(Modifier.height(10.dp))
@@ -203,6 +214,27 @@ private fun OrthoStudioScreen() {
             }
         }
     }
+}
+
+private fun meshMetrics(vertices: FloatArray, scale: Float): Pair<Double, Double> {
+    var area = 0.0
+    var signedVolume = 0.0
+    var i = 0
+    while (i + 8 < vertices.size) {
+        val ax = vertices[i].toDouble(); val ay = vertices[i + 1].toDouble(); val az = vertices[i + 2].toDouble()
+        val bx = vertices[i + 3].toDouble(); val by = vertices[i + 4].toDouble(); val bz = vertices[i + 5].toDouble()
+        val cx = vertices[i + 6].toDouble(); val cy = vertices[i + 7].toDouble(); val cz = vertices[i + 8].toDouble()
+        val abx = bx - ax; val aby = by - ay; val abz = bz - az
+        val acx = cx - ax; val acy = cy - ay; val acz = cz - az
+        val nx = aby * acz - abz * acy
+        val ny = abz * acx - abx * acz
+        val nz = abx * acy - aby * acx
+        area += 0.5 * sqrt(nx * nx + ny * ny + nz * nz)
+        signedVolume += (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6.0
+        i += 9
+    }
+    val s = scale.toDouble()
+    return Pair(area * s * s, abs(signedVolume) * s * s * s)
 }
 
 private fun transformMesh(input: FloatArray, tx: Float, ty: Float, tz: Float, degrees: Float, scale: Float): FloatArray {
