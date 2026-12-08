@@ -42,6 +42,22 @@ private fun OrthoStudioScreen() {
     var fileName by remember { mutableStateOf("No model loaded") }
     var error by remember { mutableStateOf<String?>(null) }
     var glView by remember { mutableStateOf<FourViewGLSurface?>(null) }
+    var knownLengthMm by remember { mutableStateOf("100") }
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/stl")) { uri: Uri? ->
+        val current = mesh
+        val mm = knownLengthMm.toFloatOrNull()
+        if (uri != null && current != null && mm != null && mm > 0f) {
+            Thread {
+                try {
+                    val bytes = makeBinaryStl(current, mm / 2f, fileName)
+                    context.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { error = "فایل STL بر حسب میلی‌متر ذخیره شد." }
+                } catch (_: Exception) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { error = "ذخیره فایل انجام نشد." }
+                }
+            }.start()
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             runCatching {
@@ -68,6 +84,11 @@ private fun OrthoStudioScreen() {
                 Text("مدل: $fileName", color = Color(0xFFCDD4DF), style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(8.dp))
                 Text(if (mesh == null) "برای شروع یک فایل STL انتخاب کنید." else "تعداد رأس‌ها: ${mesh!!.size / 3}", color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(10.dp))
+                Text("کالیبراسیون مقیاس", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                Text("طول بزرگ‌ترین بُعد (mm)", color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(value = knownLengthMm, onValueChange = { v -> if (v.length <= 9 && v.all { it.isDigit() || it == '.' }) knownLengthMm = v }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedButton(onClick = { if (mesh != null && (knownLengthMm.toFloatOrNull() ?: 0f) > 0f) exportPicker.launch("OrthoStudio-calibrated.stl") }, enabled = mesh != null, modifier = Modifier.fillMaxWidth()) { Text("خروجی STL با مقیاس mm") }
                 error?.let { Text(it, color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall) }
                 Spacer(Modifier.height(10.dp))
                 Text("کنترل دوربین", color = Color.White, style = MaterialTheme.typography.labelMedium)
@@ -87,6 +108,25 @@ private fun OrthoStudioScreen() {
             }
         }
     }
+}
+
+private fun makeBinaryStl(vertices: FloatArray, scale: Float, name: String): ByteArray {
+    val triangles = vertices.size / 9
+    val out = ByteBuffer.allocate(84 + triangles * 50).order(ByteOrder.LITTLE_ENDIAN)
+    out.put(("OrthoStudio " + name).toByteArray(Charsets.US_ASCII).copyOf(80))
+    out.putInt(triangles)
+    for (i in 0 until triangles) {
+        val p = i * 9
+        val ax = vertices[p + 3] - vertices[p]; val ay = vertices[p + 4] - vertices[p + 1]; val az = vertices[p + 5] - vertices[p + 2]
+        val bx = vertices[p + 6] - vertices[p]; val by = vertices[p + 7] - vertices[p + 1]; val bz = vertices[p + 8] - vertices[p + 2]
+        var nx = ay * bz - az * by; var ny = az * bx - ax * bz; var nz = ax * by - ay * bx
+        val len = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-12f)
+        nx /= len; ny /= len; nz /= len
+        out.putFloat(nx); out.putFloat(ny); out.putFloat(nz)
+        for (j in 0..8) out.putFloat(vertices[p + j] * scale)
+        out.putShort(0)
+    }
+    return out.array()
 }
 
 private fun parseStl(data: ByteArray): FloatArray {
