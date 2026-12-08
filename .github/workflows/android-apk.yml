@@ -22,6 +22,19 @@ jobs:
           echo "Project files:"
           find build-src/OrthoStudio -maxdepth 5 -type f | sort | head -80
 
+      - name: Export Kotlin sources for implementation
+        run: |
+          mkdir -p source-export
+          cp -R build-src/OrthoStudio/app/src/main/java source-export/java
+          zip -qr OrthoStudio-source-export.zip source-export
+
+      - name: Upload source export
+        uses: actions/upload-artifact@v4
+        with:
+          name: OrthoStudio-source-export
+          path: OrthoStudio-source-export.zip
+          retention-days: 7
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
