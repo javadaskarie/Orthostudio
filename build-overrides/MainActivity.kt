@@ -1,0 +1,205 @@
+package com.orthostudio
+
+import android.content.Context
+import android.net.Uri
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import android.opengl.Matrix
+import kotlin.math.*
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { OrthoStudioScreen() }
+    }
+}
+
+@Composable
+private fun OrthoStudioScreen() {
+    val context = LocalContext.current
+    var mesh by remember { mutableStateOf<FloatArray?>(null) }
+    var fileName by remember { mutableStateOf("No model loaded") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                parseStl(bytes)
+            }.onSuccess {
+                mesh = it
+                fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "STL model"
+                error = null
+            }.onFailure { error = it.message ?: "Could not read STL" }
+        }
+    }
+    MaterialTheme(colorScheme = darkColorScheme(
+        background = Color(0xFF171A20), surface = Color(0xFF222731),
+        primary = Color(0xFF56B6C2), onSurface = Color(0xFFE7EAF0)
+    )) {
+        Row(Modifier.fillMaxSize().background(Color(0xFF171A20)).padding(10.dp)) {
+            Column(Modifier.width(180.dp).fillMaxHeight().background(Color(0xFF222731), RoundedCornerShape(12.dp)).padding(12.dp)) {
+                Text("OrthoStudio", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                Spacer(Modifier.height(18.dp))
+                Button(onClick = { picker.launch(arrayOf("model/stl", "application/sla", "application/octet-stream", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("افزودن اسکن STL") }
+                Spacer(Modifier.height(12.dp))
+                Text("مدل: $fileName", color = Color(0xFFCDD4DF), style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(8.dp))
+                Text(if (mesh == null) "برای شروع یک فایل STL انتخاب کنید." else "تعداد رأس‌ها: ${mesh!!.size / 3}", color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
+                error?.let { Text(it, color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall) }
+                Spacer(Modifier.weight(1f))
+                Text("نمایش زنده مش سه‌بعدی", color = Color(0xFF56B6C2), style = MaterialTheme.typography.labelMedium)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Text("فضای طراحی · چهار نمای همگام", color = Color.White, modifier = Modifier.padding(bottom = 8.dp))
+                AndroidView(factory = { ctx -> FourViewGLSurface(ctx).apply { setMesh(mesh) } },
+                    update = { it.setMesh(mesh) }, modifier = Modifier.fillMaxSize())
+            }
+        }
+    }
+}
+
+private fun parseStl(data: ByteArray): FloatArray {
+    require(data.size >= 15) { "فایل STL معتبر نیست" }
+    fun readFloat(offset: Int): Float = ByteBuffer.wrap(data, offset, 4).order(ByteOrder.LITTLE_ENDIAN).float
+    val count = if (data.size >= 84) ByteBuffer.wrap(data, 80, 4).order(ByteOrder.LITTLE_ENDIAN).int else -1
+    val binaryExpected = count >= 0 && count <= 5_000_000 && 84L + count.toLong() * 50L == data.size.toLong()
+    val values = ArrayList<Float>()
+    if (binaryExpected) {
+        var p = 84
+        repeat(count) {
+            p += 12
+            repeat(9) { values.add(readFloat(p)); p += 4 }
+            p += 2
+        }
+    } else {
+        val text = data.toString(Charsets.US_ASCII)
+        val regex = Regex("""vertex\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)""", RegexOption.IGNORE_CASE)
+        regex.findAll(text).forEach { m ->
+            for (i in 1..3) values.add(m.groupValues[i].toFloat())
+        }
+    }
+    require(values.size >= 9 && values.size % 9 == 0) { "هیچ مثلث معتبری در STL پیدا نشد" }
+    val raw = values.toFloatArray()
+    var minX=Float.POSITIVE_INFINITY; var minY=minX; var minZ=minX
+    var maxX=Float.NEGATIVE_INFINITY; var maxY=maxX; var maxZ=maxX
+    for (i in raw.indices step 3) {
+        minX=min(minX,raw[i]); maxX=max(maxX,raw[i])
+        minY=min(minY,raw[i+1]); maxY=max(maxY,raw[i+1])
+        minZ=min(minZ,raw[i+2]); maxZ=max(maxZ,raw[i+2])
+    }
+    val cx=(minX+maxX)/2f; val cy=(minY+maxY)/2f; val cz=(minZ+maxZ)/2f
+    val span=max(0.00001f,max(maxX-minX,max(maxY-minY,maxZ-minZ)))
+    for(i in raw.indices step 3) {
+        raw[i]=(raw[i]-cx)*2f/span
+        raw[i+1]=(raw[i+1]-cy)*2f/span
+        raw[i+2]=(raw[i+2]-cz)*2f/span
+    }
+    return raw
+}
+
+private class FourViewGLSurface(context: Context) : GLSurfaceView(context) {
+    private val rendererImpl = FourViewRenderer()
+    init {
+        setEGLContextClientVersion(2)
+        setRenderer(rendererImpl)
+        renderMode = RENDERMODE_CONTINUOUSLY
+        setBackgroundColor(android.graphics.Color.rgb(24,28,35))
+    }
+    fun setMesh(mesh: FloatArray?) { rendererImpl.setMesh(mesh) }
+}
+
+private class FourViewRenderer : GLSurfaceView.Renderer {
+    @Volatile private var vertices: FloatArray? = null
+    private var program = 0
+    private var position = 0
+    private var mvp = 0
+    private var buffer: FloatBuffer? = null
+    private val projection = FloatArray(16)
+    private val view = FloatArray(16)
+    private val vp = FloatArray(16)
+    private val model = FloatArray(16)
+    private val temp = FloatArray(16)
+    private val vertexShader = """
+        uniform mat4 uMVP;
+        attribute vec3 aPosition;
+        varying vec3 vPos;
+        void main(){ vPos=aPosition; gl_Position=uMVP*vec4(aPosition,1.0); }
+    """.trimIndent()
+    private val fragmentShader = """
+        precision mediump float;
+        varying vec3 vPos;
+        void main(){
+          vec3 n=normalize(cross(dFdx(vPos),dFdy(vPos)));
+          float light=0.35+0.65*abs(dot(n,normalize(vec3(0.4,0.7,1.0))));
+          gl_FragColor=vec4(vec3(0.62,0.72,0.78)*light,1.0);
+        }
+    """.trimIndent()
+    fun setMesh(mesh: FloatArray?) {
+        vertices = mesh
+        buffer = mesh?.let { ByteBuffer.allocateDirect(it.size*4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(it); position(0) } }
+    }
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        GLES20.glClearColor(0.09f,0.11f,0.14f,1f)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        program=GLES20.glCreateProgram()
+        val vs=shader(GLES20.GL_VERTEX_SHADER,vertexShader)
+        val fs=shader(GLES20.GL_FRAGMENT_SHADER,fragmentShader)
+        GLES20.glAttachShader(program,vs); GLES20.glAttachShader(program,fs); GLES20.glLinkProgram(program)
+        position=GLES20.glGetAttribLocation(program,"aPosition")
+        mvp=GLES20.glGetUniformLocation(program,"uMVP")
+    }
+    private fun shader(type:Int,src:String):Int {
+        val s=GLES20.glCreateShader(type); GLES20.glShaderSource(s,src); GLES20.glCompileShader(s); return s
+    }
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) { GLES20.glViewport(0,0,width,height) }
+    override fun onDrawFrame(gl: GL10?) {
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        val b=buffer ?: return
+        val count=(vertices?.size ?: 0)/3
+        if(count==0) return
+        GLES20.glUseProgram(program)
+        GLES20.glEnableVertexAttribArray(position)
+        GLES20.glVertexAttribPointer(position,3,GLES20.GL_FLOAT,false,12,b)
+        val w=width.coerceAtLeast(1); val h=height.coerceAtLeast(1)
+        val halfW=w/2; val halfH=h/2
+        drawView(0,halfH,halfW,h-halfH,count,0)
+        drawView(halfW,halfH,w-halfW,h-halfH,count,1)
+        drawView(0,0,halfW,halfH,count,2)
+        drawView(halfW,0,w-halfW,halfH,count,3)
+        GLES20.glDisableVertexAttribArray(position)
+    }
+    private fun drawView(x:Int,y:Int,w:Int,h:Int,count:Int,kind:Int) {
+        GLES20.glViewport(x,y,w.coerceAtLeast(1),h.coerceAtLeast(1))
+        Matrix.setIdentityM(model,0)
+        val eye=when(kind){0->floatArrayOf(0f,0f,3.2f);1->floatArrayOf(3.2f,0f,0f);2->floatArrayOf(0f,3.2f,0.001f);else->floatArrayOf(2.4f,2f,3f)}
+        Matrix.setLookAtM(view,0,eye[0],eye[1],eye[2],0f,0f,0f,0f,1f,0f)
+        val aspect=w.toFloat()/h.coerceAtLeast(1)
+        Matrix.perspectiveM(projection,0,42f,aspect,0.1f,20f)
+        Matrix.multiplyMM(temp,0,projection,0,view,0)
+        Matrix.multiplyMM(vp,0,temp,0,model,0)
+        GLES20.glUniformMatrix4fv(mvp,1,false,vp,0)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,count)
+    }
+}
