@@ -289,7 +289,7 @@ private fun weldDuplicateVertices(vertices: FloatArray, tolerance: Float = 0.000
             if (point == null) {
                 canonical[key] = floatArrayOf(x, y, z)
             } else {
-                if (x != point[0] || y != point[1] || z != point[2]) merged++
+                merged++
                 output[i] = point[0]
                 output[i + 1] = point[1]
                 output[i + 2] = point[2]
