@@ -151,8 +151,7 @@ private class FourViewRenderer : GLSurfaceView.Renderer {
         precision mediump float;
         varying vec3 vPos;
         void main(){
-          vec3 n=normalize(cross(dFdx(vPos),dFdy(vPos)));
-          float light=0.35+0.65*abs(dot(n,normalize(vec3(0.4,0.7,1.0))));
+          float light=0.72+0.28*abs(normalize(vPos+vec3(0.001)).z);
           gl_FragColor=vec4(vec3(0.62,0.72,0.78)*light,1.0);
         }
     """.trimIndent()
