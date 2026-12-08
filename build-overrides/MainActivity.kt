@@ -95,7 +95,7 @@ private fun parseStl(data: ByteArray): FloatArray {
         }
     } else {
         val text = data.toString(Charsets.US_ASCII)
-        val regex = Regex("""vertex\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)""", RegexOption.IGNORE_CASE)
+        val regex = Regex("""vertex\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)""", RegexOption.IGNORE_CASE)
         regex.findAll(text).forEach { m ->
             for (i in 1..3) values.add(m.groupValues[i].toFloat())
         }
