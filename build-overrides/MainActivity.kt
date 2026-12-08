@@ -190,6 +190,24 @@ private fun OrthoStudioScreen() {
                     Text("مثلث‌های خراب/صفرمساحت: ${currentHealth.invalidTriangles} · لبه‌های غیرچندمنیفولد: ${currentHealth.nonManifoldEdges}", color = if (currentHealth.invalidTriangles > 0 || currentHealth.nonManifoldEdges > 0) Color(0xFFFFC078) else Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
                     Text(if (currentHealth.invalidTriangles == 0 && currentHealth.nonManifoldEdges == 0 && currentHealth.boundaryEdges == 0) "مش از نظر بررسی پایه بسته و بدون مثلث خراب است." else "این بررسی پایه است؛ برای اصلاح خودکار توپولوژی کافی نیست.", color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
                 }
+                OutlinedButton(
+                    onClick = {
+                        val source = mesh
+                        if (source != null) {
+                            val repaired = removeDegenerateTriangles(source)
+                            if (repaired.size in 9 until source.size) {
+                                rememberChange()
+                                mesh = repaired
+                                glView?.setMesh(repaired)
+                                error = "مثلث‌های خراب حذف شدند: ${(source.size - repaired.size) / 9}"
+                            } else {
+                                error = "مثلث خراب قابل حذف پیدا نشد."
+                            }
+                        }
+                    },
+                    enabled = mesh != null && currentHealth != null && currentHealth.invalidTriangles > 0,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("حذف مثلث‌های خراب") }
                 Spacer(Modifier.height(10.dp))
                 Text("تبدیل هندسی مدل", color = Color.White, style = MaterialTheme.typography.labelMedium)
                 Text("جابجایی در فضای نرمال‌شده", color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
@@ -233,6 +251,29 @@ private fun OrthoStudioScreen() {
 }
 
 private data class MeshHealth(val triangles: Int, val invalidTriangles: Int, val boundaryEdges: Int, val nonManifoldEdges: Int)
+
+private fun removeDegenerateTriangles(vertices: FloatArray): FloatArray {
+    val cleaned = FloatArray(vertices.size)
+    var out = 0
+    var i = 0
+    while (i + 8 < vertices.size) {
+        var finite = true
+        for (j in 0..8) if (!vertices[i + j].isFinite()) finite = false
+        if (finite) {
+            val ax = vertices[i].toDouble(); val ay = vertices[i + 1].toDouble(); val az = vertices[i + 2].toDouble()
+            val bx = vertices[i + 3].toDouble(); val by = vertices[i + 4].toDouble(); val bz = vertices[i + 5].toDouble()
+            val cx = vertices[i + 6].toDouble(); val cy = vertices[i + 7].toDouble(); val cz = vertices[i + 8].toDouble()
+            val ux = bx - ax; val uy = by - ay; val uz = bz - az
+            val wx = cx - ax; val wy = cy - ay; val wz = cz - az
+            val nx = uy * wz - uz * wy; val ny = uz * wx - ux * wz; val nz = ux * wy - uy * wx
+            if (nx * nx + ny * ny + nz * nz >= 1e-16) {
+                for (j in 0..8) cleaned[out++] = vertices[i + j]
+            }
+        }
+        i += 9
+    }
+    return cleaned.copyOf(out)
+}
 
 private fun inspectMesh(v: FloatArray): MeshHealth {
     val edgeUse = HashMap<String, Int>()
