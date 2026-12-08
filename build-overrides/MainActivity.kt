@@ -195,7 +195,10 @@ private class FourViewRenderer : GLSurfaceView.Renderer {
         GLES20.glViewport(x,y,w.coerceAtLeast(1),h.coerceAtLeast(1))
         Matrix.setIdentityM(model,0)
         val eye=when(kind){0->floatArrayOf(0f,0f,3.2f);1->floatArrayOf(3.2f,0f,0f);2->floatArrayOf(0f,3.2f,0.001f);else->floatArrayOf(2.4f,2f,3f)}
-        Matrix.setLookAtM(view,0,eye[0],eye[1],eye[2],0f,0f,0f,0f,1f,0f)
+        val upX=0f
+        val upY=if(kind==2) 0f else 1f
+        val upZ=if(kind==2) -1f else 0f
+        Matrix.setLookAtM(view,0,eye[0],eye[1],eye[2],0f,0f,0f,upX,upY,upZ)
         val aspect=w.toFloat()/h.coerceAtLeast(1)
         Matrix.perspectiveM(projection,0,42f,aspect,0.1f,20f)
         Matrix.multiplyMM(temp,0,projection,0,view,0)
