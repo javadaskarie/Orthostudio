@@ -41,6 +41,7 @@ private fun OrthoStudioScreen() {
     var mesh by remember { mutableStateOf<FloatArray?>(null) }
     var fileName by remember { mutableStateOf("No model loaded") }
     var error by remember { mutableStateOf<String?>(null) }
+    var glView by remember { mutableStateOf<FourViewGLSurface?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             runCatching {
@@ -48,6 +49,7 @@ private fun OrthoStudioScreen() {
                 parseStl(bytes)
             }.onSuccess {
                 mesh = it
+                glView?.setMesh(it)
                 fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "STL model"
                 error = null
             }.onFailure { error = it.message ?: "Could not read STL" }
@@ -80,8 +82,8 @@ private fun OrthoStudioScreen() {
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 Text("فضای طراحی · چهار نمای همگام", color = Color.White, modifier = Modifier.padding(bottom = 8.dp))
-                AndroidView(factory = { ctx -> FourViewGLSurface(ctx).apply { setMesh(mesh) } },
-                    update = { it.setMesh(mesh) }, modifier = Modifier.fillMaxSize())
+                AndroidView(factory = { ctx -> FourViewGLSurface(ctx).also { glView = it; it.setMesh(mesh) } },
+                    update = { glView = it; it.setMesh(mesh) }, modifier = Modifier.fillMaxSize())
             }
         }
     }
