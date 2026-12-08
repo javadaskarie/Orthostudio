@@ -97,16 +97,22 @@ private fun OrthoStudioScreen() {
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
-            runCatching {
-                val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
-                parseStl(bytes)
-            }.onSuccess {
-                rememberChange()
-                mesh = it
-                glView?.setMesh(it)
-                fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "STL model"
-                error = null
-            }.onFailure { error = it.message ?: "Could not read STL" }
+            error = "در حال خواندن و پردازش فایل STL..."
+            Thread {
+                try {
+                    val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                    val parsed = parseStl(bytes)
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        rememberChange()
+                        mesh = parsed
+                        glView?.setMesh(parsed)
+                        fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "STL model"
+                        error = null
+                    }
+                } catch (e: Exception) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { error = e.message ?: "خواندن فایل STL ناموفق بود." }
+                }
+            }.start()
         }
     }
     MaterialTheme(colorScheme = darkColorScheme(
@@ -135,6 +141,23 @@ private fun OrthoStudioScreen() {
                 Text("طول بزرگ‌ترین بُعد (mm)", color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(value = knownLengthMm, onValueChange = { v -> if (v.length <= 9 && v.all { it.isDigit() || it == '.' }) knownLengthMm = v }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedButton(onClick = { if (mesh != null && (knownLengthMm.toFloatOrNull() ?: 0f) > 0f) exportPicker.launch("OrthoStudio-calibrated.stl") }, enabled = mesh != null, modifier = Modifier.fillMaxWidth()) { Text("خروجی STL با مقیاس mm") }
+                val calibrated = knownLengthMm.toFloatOrNull()?.takeIf { it > 0f }
+                val extents = mesh?.let { v ->
+                    var ax = Float.POSITIVE_INFINITY; var ay = ax; var az = ax
+                    var bx = Float.NEGATIVE_INFINITY; var by = bx; var bz = bx
+                    for (i in v.indices step 3) {
+                        ax = min(ax, v[i]); bx = max(bx, v[i])
+                        ay = min(ay, v[i+1]); by = max(by, v[i+1])
+                        az = min(az, v[i+2]); bz = max(bz, v[i+2])
+                    }
+                    floatArrayOf(bx-ax, by-ay, bz-az)
+                }
+                if (calibrated != null && extents != null) {
+                    val largest = max(extents[0], max(extents[1], extents[2])).coerceAtLeast(0.00001f)
+                    Text("ابعاد تقریبی پس از کالیبراسیون", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    Text("X: %.1f mm   Y: %.1f mm   Z: %.1f mm".format(extents[0]/largest*calibrated, extents[1]/largest*calibrated, extents[2]/largest*calibrated), color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
+                }
+
                 error?.let { Text(it, color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall) }
                 Spacer(Modifier.height(10.dp))
                 Text("کنترل دوربین", color = Color.White, style = MaterialTheme.typography.labelMedium)
