@@ -19,6 +19,7 @@ jobs:
         run: |
           mkdir -p build-src
           unzip -o OrthoStudio_Android_Starter.zip -d build-src
+          cp build-overrides/MainActivity.kt build-src/OrthoStudio/app/src/main/java/com/orthostudio/MainActivity.kt
           echo "Project files:"
           find build-src/OrthoStudio -maxdepth 5 -type f | sort | head -80
 
