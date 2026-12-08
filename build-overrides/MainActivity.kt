@@ -23,6 +23,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import android.opengl.Matrix
@@ -43,6 +45,41 @@ private fun OrthoStudioScreen() {
     var error by remember { mutableStateOf<String?>(null) }
     var glView by remember { mutableStateOf<FourViewGLSurface?>(null) }
     var knownLengthMm by remember { mutableStateOf("100") }
+    data class Snapshot(val vertices: FloatArray?, val name: String, val scaleMm: String)
+    var undoStack by remember { mutableStateOf(listOf<Snapshot>()) }
+    var redoStack by remember { mutableStateOf(listOf<Snapshot>()) }
+    fun snapshot() = Snapshot(mesh?.copyOf(), fileName, knownLengthMm)
+    fun rememberChange() { undoStack = undoStack + snapshot(); if (undoStack.size > 30) undoStack = undoStack.drop(1); redoStack = emptyList() }
+    val saveProjectPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
+        val current = mesh
+        if (uri != null && current != null) Thread {
+            try {
+                DataOutputStream(context.contentResolver.openOutputStream(uri)!!).use { out ->
+                    out.writeInt(0x4F525448); out.writeInt(1); out.writeUTF(fileName); out.writeUTF(knownLengthMm)
+                    out.writeInt(current.size); current.forEach { out.writeFloat(it) }
+                }
+                android.os.Handler(android.os.Looper.getMainLooper()).post { error = "پروژه OrthoStudio ذخیره شد." }
+            } catch (_: Exception) { android.os.Handler(android.os.Looper.getMainLooper()).post { error = "ذخیره پروژه ناموفق بود." } }
+        }.start()
+    }
+    val openProjectPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) Thread {
+            try {
+                val loaded = DataInputStream(context.contentResolver.openInputStream(uri)!!).use { input ->
+                    require(input.readInt() == 0x4F525448) { "فایل پروژه معتبر نیست" }
+                    require(input.readInt() == 1) { "نسخه پروژه پشتیبانی نمی‌شود" }
+                    val name = input.readUTF(); val scale = input.readUTF(); val n = input.readInt()
+                    require(n in 9..15000000 && n % 9 == 0) { "اندازه مش نامعتبر است" }
+                    val v = FloatArray(n) { input.readFloat() }
+                    Triple(v, name, scale)
+                }
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    rememberChange(); mesh = loaded.first; fileName = loaded.second; knownLengthMm = loaded.third
+                    glView?.setMesh(loaded.first); error = "پروژه باز شد."
+                }
+            } catch (_: Exception) { android.os.Handler(android.os.Looper.getMainLooper()).post { error = "بازکردن پروژه ناموفق بود." } }
+        }.start()
+    }
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/stl")) { uri: Uri? ->
         val current = mesh
         val mm = knownLengthMm.toFloatOrNull()
@@ -64,6 +101,7 @@ private fun OrthoStudioScreen() {
                 val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
                 parseStl(bytes)
             }.onSuccess {
+                rememberChange()
                 mesh = it
                 glView?.setMesh(it)
                 fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "STL model"
@@ -80,6 +118,14 @@ private fun OrthoStudioScreen() {
                 Text("OrthoStudio", style = MaterialTheme.typography.titleLarge, color = Color.White)
                 Spacer(Modifier.height(18.dp))
                 Button(onClick = { picker.launch(arrayOf("model/stl", "application/sla", "application/octet-stream", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("افزودن اسکن STL") }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedButton(onClick = { openProjectPicker.launch(arrayOf("application/octet-stream", "*/*")) }, modifier = Modifier.weight(1f)) { Text("بازکردن") }
+                    OutlinedButton(onClick = { saveProjectPicker.launch("OrthoStudio.ortho") }, enabled = mesh != null, modifier = Modifier.weight(1f)) { Text("ذخیره") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedButton(onClick = { if (undoStack.isNotEmpty()) { redoStack = redoStack + snapshot(); val p = undoStack.last(); undoStack = undoStack.dropLast(1); mesh = p.vertices; fileName = p.name; knownLengthMm = p.scaleMm; glView?.setMesh(p.vertices) } }, enabled = undoStack.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Undo") }
+                    OutlinedButton(onClick = { if (redoStack.isNotEmpty()) { undoStack = undoStack + snapshot(); val p = redoStack.last(); redoStack = redoStack.dropLast(1); mesh = p.vertices; fileName = p.name; knownLengthMm = p.scaleMm; glView?.setMesh(p.vertices) } }, enabled = redoStack.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("Redo") }
+                }
                 Spacer(Modifier.height(12.dp))
                 Text("مدل: $fileName", color = Color(0xFFCDD4DF), style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(8.dp))
