@@ -67,6 +67,13 @@ private fun OrthoStudioScreen() {
                 Spacer(Modifier.height(8.dp))
                 Text(if (mesh == null) "برای شروع یک فایل STL انتخاب کنید." else "تعداد رأس‌ها: ${mesh!!.size / 3}", color = Color(0xFF9FAABD), style = MaterialTheme.typography.bodySmall)
                 error?.let { Text(it, color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall) }
+                Spacer(Modifier.height(10.dp))
+                Text("کنترل دوربین", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedButton(onClick = { glView?.resetCamera() }, modifier = Modifier.weight(1f)) { Text("بازنشانی") }
+                    OutlinedButton(onClick = { glView?.zoomBy(1.2f) }, modifier = Modifier.weight(1f)) { Text("+") }
+                    OutlinedButton(onClick = { glView?.zoomBy(0.83f) }, modifier = Modifier.weight(1f)) { Text("−") }
+                }
                 Spacer(Modifier.weight(1f))
                 Text("نمایش زنده مش سه‌بعدی", color = Color(0xFF56B6C2), style = MaterialTheme.typography.labelMedium)
             }
@@ -121,6 +128,38 @@ private fun parseStl(data: ByteArray): FloatArray {
 
 private class FourViewGLSurface(context: Context) : GLSurfaceView(context) {
     private val rendererImpl = FourViewRenderer()
+    private var lastX = 0f
+    private var lastY = 0f
+    private var lastDistance = 0f
+    fun resetCamera() { rendererImpl.resetCamera() }
+    fun zoomBy(factor: Float) { rendererImpl.zoomBy(factor) }
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { lastX = event.x; lastY = event.y; lastDistance = 0f; return true }
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> {
+                if (event.pointerCount >= 2) lastDistance = pointerDistance(event)
+                return true
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (event.pointerCount >= 2) {
+                    val d = pointerDistance(event)
+                    if (lastDistance > 0f) rendererImpl.zoomBy((lastDistance / d.coerceAtLeast(1f)).coerceIn(0.85f, 1.18f))
+                    lastDistance = d
+                } else {
+                    rendererImpl.rotateBy((event.x - lastX) * 0.55f, (event.y - lastY) * 0.55f)
+                }
+                lastX = event.x; lastY = event.y
+                return true
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { performClick(); return true }
+        }
+        return true
+    }
+    override fun performClick(): Boolean { super.performClick(); return true }
+    private fun pointerDistance(e: android.view.MotionEvent): Float {
+        val dx = e.getX(0) - e.getX(1); val dy = e.getY(0) - e.getY(1)
+        return kotlin.math.sqrt(dx * dx + dy * dy)
+    }
     init {
         setEGLContextClientVersion(2)
         setRenderer(rendererImpl)
@@ -138,6 +177,15 @@ private class FourViewRenderer : GLSurfaceView.Renderer {
     private var buffer: FloatBuffer? = null
     private var surfaceWidth = 1
     private var surfaceHeight = 1
+    @Volatile private var cameraYaw = 28f
+    @Volatile private var cameraPitch = 18f
+    @Volatile private var cameraZoom = 1f
+    fun rotateBy(dx: Float, dy: Float) {
+        cameraYaw = (cameraYaw + dx) % 360f
+        cameraPitch = (cameraPitch + dy).coerceIn(-88f, 88f)
+    }
+    fun zoomBy(factor: Float) { cameraZoom = (cameraZoom * factor).coerceIn(0.25f, 5f) }
+    fun resetCamera() { cameraYaw = 28f; cameraPitch = 18f; cameraZoom = 1f }
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
     private val vp = FloatArray(16)
@@ -194,13 +242,26 @@ private class FourViewRenderer : GLSurfaceView.Renderer {
     private fun drawView(x:Int,y:Int,w:Int,h:Int,count:Int,kind:Int) {
         GLES20.glViewport(x,y,w.coerceAtLeast(1),h.coerceAtLeast(1))
         Matrix.setIdentityM(model,0)
-        val eye=when(kind){0->floatArrayOf(0f,0f,3.2f);1->floatArrayOf(3.2f,0f,0f);2->floatArrayOf(0f,3.2f,0.001f);else->floatArrayOf(2.4f,2f,3f)}
+        val yaw = Math.toRadians(cameraYaw.toDouble())
+        val pitch = Math.toRadians(cameraPitch.toDouble())
+        val eye=when(kind){
+            0->floatArrayOf(0f,0f,3.2f)
+            1->floatArrayOf(3.2f,0f,0f)
+            2->floatArrayOf(0f,3.2f,0.001f)
+            else->floatArrayOf((3.2*cos(pitch)*sin(yaw)).toFloat(),(3.2*sin(pitch)).toFloat(),(3.2*cos(pitch)*cos(yaw)).toFloat())
+        }
         val upX=0f
         val upY=if(kind==2) 0f else 1f
         val upZ=if(kind==2) -1f else 0f
         Matrix.setLookAtM(view,0,eye[0],eye[1],eye[2],0f,0f,0f,upX,upY,upZ)
         val aspect=w.toFloat()/h.coerceAtLeast(1)
-        Matrix.perspectiveM(projection,0,42f,aspect,0.1f,20f)
+        if (kind == 3) {
+            Matrix.perspectiveM(projection,0,42f/cameraZoom,aspect,0.1f,20f)
+        } else {
+            val extent = 1.25f/cameraZoom
+            if (aspect >= 1f) Matrix.orthoM(projection,0,-extent*aspect,extent*aspect,-extent,extent,0.1f,20f)
+            else Matrix.orthoM(projection,0,-extent,extent,-extent/aspect,extent/aspect,0.1f,20f)
+        }
         Matrix.multiplyMM(temp,0,projection,0,view,0)
         Matrix.multiplyMM(vp,0,temp,0,model,0)
         GLES20.glUniformMatrix4fv(mvp,1,false,vp,0)
