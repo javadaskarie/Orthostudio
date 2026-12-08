@@ -84,8 +84,9 @@ object SurfacePlacement {
                 val hit = closestPointOnTriangle(query, a, b, c)
                 val distance = (query - hit.first).lengthSquared()
                 if (distance < bestDistance) {
-                    val normal = (b - a).cross(c - a).normalized()
-                    if (normal.lengthSquared() > EPS) {
+                    val rawNormal = (b - a).cross(c - a)
+                    if (rawNormal.lengthSquared() > EPS) {
+                        val normal = rawNormal.normalized()
                         bestDistance = distance
                         best = SurfaceAnchor(hit.first, normal, triangle, hit.second)
                     }
