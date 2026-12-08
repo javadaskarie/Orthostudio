@@ -57,3 +57,4 @@ jobs:
           path: build-src/OrthoStudio/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
+
