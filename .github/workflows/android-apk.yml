@@ -2,7 +2,7 @@ name: Build OrthoStudio APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feature/**"]
   workflow_dispatch:
 
 permissions:
@@ -19,11 +19,14 @@ jobs:
         run: |
           mkdir -p build-src
           unzip -o OrthoStudio_Android_Starter.zip -d build-src
-          cp build-overrides/MainActivity.kt build-src/OrthoStudio/app/src/main/java/com/orthostudio/MainActivity.kt
+          APP_SRC=build-src/OrthoStudio/app/src/main/java/com/orthostudio
+          mkdir -p "$APP_SRC"
+          cp build-overrides/MainActivity.kt "$APP_SRC/MainActivity.kt"
+          cp build-overrides/SurfacePlacement.kt "$APP_SRC/SurfacePlacement.kt"
           echo "Project files:"
-          find build-src/OrthoStudio -maxdepth 5 -type f | sort | head -80
+          find build-src/OrthoStudio -maxdepth 7 -type f | sort | head -100
 
-      - name: Export Kotlin sources for implementation
+      - name: Export Kotlin sources
         run: |
           mkdir -p source-export
           cp -R build-src/OrthoStudio/app/src/main/java source-export/java
@@ -57,16 +60,3 @@ jobs:
           path: build-src/OrthoStudio/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
-
-
-
-
-
-
-
-
-
-
-
-
-
